@@ -129,3 +129,8 @@ Map tileها از OpenStreetMap استفاده می‌کنند. برای است�
 - validation اولیه مختصات و timestampهای GPS
 
 این موارد جایگزین penetration test، WAF/managed rate limiting، monitoring و review امنیتی مستقل نیستند.
+
+## Railway deployment
+
+Live on Railway Free plan: https://pakdasht-inspection-web-production.up.railway.app — SQLite volume mounted at /app/data, registration open (ALLOW_REGISTRATION=true).
+
