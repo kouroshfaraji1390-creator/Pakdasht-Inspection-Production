@@ -23,7 +23,7 @@ async function register({username, role='INSPECTOR', organizationName='سازم�
   return request('/api/auth/register',{method:'POST',body:JSON.stringify({
     firstName:role==='MANAGER'?'مدیر':'بازرس', lastName:username, personnelCode:username,
     mobile:'09120000000', username, password:'Integration-Password-2026!', organizationName,
-    role, position, presidentCode:position==='UNION_PRESIDENT'?'aaa123':''
+    role, position
   })});
 }
 async function login(username) {
