@@ -12,7 +12,6 @@ export const config = Object.freeze({
   dbFile: process.env.DB_FILE ? resolve(process.env.DB_FILE) : join(ROOT, 'api', 'data', 'pakdasht.sqlite'),
   appOrigin: process.env.APP_ORIGIN || (isProduction ? '' : `http://localhost:${process.env.PORT || 8787}`),
   sessionTtlDays: Math.max(1, Number(process.env.SESSION_TTL_DAYS || 7)),
-  demoMode: bool(process.env.DEMO_MODE, !isProduction),
   allowRegistration: bool(process.env.ALLOW_REGISTRATION, true),
   mapTileUrl: process.env.MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   organizationTimezone: process.env.ORGANIZATION_TIMEZONE || 'Asia/Tehran',
