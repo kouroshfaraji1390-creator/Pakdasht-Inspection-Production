@@ -71,4 +71,3 @@ async function connectSSE(){if(state.user?.role!=='MANAGER'||!state.online)retur
 async function boot(){if(!state.user){login();return}try{const m=await api('auth/me');state.user=m.user;await load();renderShell();if(state.user.role==='INSPECTOR'&&state.activeMission)beginWatch();connectSSE();syncQueue()}catch{state.token=null;state.user=null;save();login()}}
 boot();
 
-if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});}
