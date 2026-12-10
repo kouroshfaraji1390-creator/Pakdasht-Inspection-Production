@@ -665,3 +665,84 @@ test('round-4 hardening: tile source blacklist is time-limited with retry, not p
   markTileSourceBad(0,5000);
   assert.equal(tileSourceCoolingDown(0,5000+TILE_COOLDOWN_MS),false,'a repeat failure re-arms the cooldown from the latest failure');
 });
+
+test('genericList: inspections + warnings pages exist, render lists, and create via the form (no ReferenceError)', async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const {runInNewContext}=await import('node:vm');
+  const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
+  assert.match(source,/function genericList\(c,title,kind\)/,'genericList is defined');
+  assert.match(source,/p==='inspections'\)genericList\(c,'بازرسی‌ها','inspections'\)/,'renderPage routes inspections to genericList');
+  assert.match(source,/p==='warnings'\)genericList\(c,'اخطارها','warnings'\)/,'renderPage routes warnings to genericList');
+  assert.match(source,/await api\(kind\)/,'genericList fetches the list through the shared api() helper');
+  assert.match(source,/faResult\(x\.result\)/,'inspection rows show the result via faResult');
+  assert.match(source,/x\.warning_number/,'warning rows show the warning number');
+  assert.match(source,/'FORBIDDEN':'دسترسی به این فهرست/,'403 is translated by faError');
+  const lines=source.split('\n');
+  const pick=p=>lines.find(l=>l.startsWith(p));
+  const code=[pick('const esc='),pick('const faStatus='),pick('const faResult='),pick('const faError='),pick('async function genericList(')].join('\n');
+  assert.ok(!code.includes('undefined'),'all extracted helpers found in source');
+  const makeEl=()=>({innerHTML:'',textContent:'',value:'',classList:{add(){},remove(){}},onclick:null});
+  const els={};
+  const sandbox={
+    document:{querySelector:s=>els[s]||(els[s]=makeEl())},
+    state:{user:{role:'INSPECTOR'},shops:[{id:'s1',name:'فروشگاه تست'}],missions:[{id:'m1',code:'M-101',status:'ACTIVE'},{id:'m2',code:'M-100',status:'COMPLETED'}]},
+    apiCalls:[],toasts:[],listItems:[],warnItems:[],failGetWith:null,
+  };
+  sandbox.$=s=>sandbox.document.querySelector(s);
+  sandbox.api=async(path,opts={})=>{
+    sandbox.apiCalls.push({path,opts});
+    if(opts.method==='POST'&&path==='inspections')return {id:'insp-new'};
+    if(opts.method==='POST'&&path==='warnings')return {id:'warn-new',warningNumber:'WR-2026-TEST01'};
+    if(sandbox.failGetWith)throw new Error(sandbox.failGetWith);
+    if(path==='inspections')return {items:sandbox.listItems};
+    if(path==='warnings')return {items:sandbox.warnItems};
+    throw new Error('NOT_FOUND');
+  };
+  sandbox.toast=t=>sandbox.toasts.push(t);
+  runInNewContext(code+'\nthis.__test={genericList};',sandbox);
+  const {genericList}=sandbox.__test;
+  const c1={innerHTML:''};
+  await genericList(c1,'بازرسی‌ها','inspections');
+  assert.match(c1.innerHTML,/بازرسی‌ها/,'inspections page heading renders');
+  assert.match(c1.innerHTML,/ثبت بازرسی جدید/,'inspector sees the create form above the list');
+  assert.match(c1.innerHTML,/M-101/,'mission select lists the inspector mission (active first)');
+  assert.match(els['#glList'].innerHTML,/موردی نیست/,'empty inspections list shows the Persian empty state');
+  sandbox.listItems=[{shop_name:'فروشگاه تست',inspector_first_name:'علی',inspector_last_name:'رضایی',roleLabel:'بازرس اتحادیه',inspector_organization_name:'اتحادیه پوشاک',result:'NO_ISSUE',timestamp:'2026-12-10T10:00:00.000Z'}];
+  const c2={innerHTML:''};
+  await genericList(c2,'بازرسی‌ها','inspections');
+  assert.match(els['#glList'].innerHTML,/فروشگاه تست/,'inspection row shows the shop name');
+  assert.match(els['#glList'].innerHTML,/بدون مشکل/,'inspection row shows the result via faResult');
+  assert.match(els['#glList'].innerHTML,/اتحادیه پوشاک/,'inspection row shows the organization');
+  sandbox.$('#glShop').value='s1';sandbox.$('#glMission').value='m1';sandbox.$('#glResult').value='WARNING';sandbox.$('#glNotes').value='یادداشت تست';
+  sandbox.listItems=[...sandbox.listItems,{shop_name:'فروشگاه تست',inspector_first_name:'علی',inspector_last_name:'رضایی',roleLabel:'بازرس اتحادیه',inspector_organization_name:'اتحادیه پوشاک',result:'WARNING',timestamp:'2026-12-10T11:00:00.000Z'}];
+  await els['#glSave'].onclick();
+  const post=sandbox.apiCalls.find(a=>a.opts.method==='POST'&&a.path==='inspections');
+  assert.ok(post,'create form POSTs to /api/inspections');
+  assert.deepEqual(JSON.parse(post.opts.body),{shopId:'s1',missionId:'m1',result:'WARNING',notes:'یادداشت تست'},'inspection POST body matches the API contract');
+  assert.ok(sandbox.toasts.includes('بازرسی ثبت شد'),'success toast shown');
+  assert.match(els['#glList'].innerHTML,/اخطار/,'list re-fetches and re-renders after create');
+  const c3={innerHTML:''};
+  sandbox.warnItems=[{warning_number:'WR-2026-AB12CD',shop_name:'فروشگاه تست',inspector_first_name:'علی',inspector_last_name:'رضایی',roleLabel:'بازرس اتحادیه',inspector_organization_name:'اتحادیه پوشاک',reason:'عدم رعایت',status:'OPEN',date:'2026-12-10T10:00:00.000Z'}];
+  await genericList(c3,'اخطارها','warnings');
+  assert.match(c3.innerHTML,/ثبت اخطار جدید/,'inspector sees the warning create form');
+  assert.match(els['#glList'].innerHTML,/WR-2026-AB12CD/,'warning row shows the warning number');
+  assert.match(els['#glList'].innerHTML,/عدم رعایت/,'warning row shows the reason');
+  assert.match(els['#glList'].innerHTML,/باز/,'warning row shows OPEN as «باز»');
+  sandbox.$('#glShop').value='s1';sandbox.$('#glMission').value='m1';sandbox.$('#glReason').value='علت تست';sandbox.$('#glDesc').value='توضیح تست';
+  await els['#glSave'].onclick();
+  const wpost=sandbox.apiCalls.find(a=>a.opts.method==='POST'&&a.path==='warnings');
+  assert.ok(wpost,'create form POSTs to /api/warnings');
+  assert.deepEqual(JSON.parse(wpost.opts.body),{shopId:'s1',missionId:'m1',reason:'علت تست',description:'توضیح تست'},'warning POST body matches the API contract');
+  assert.ok(sandbox.toasts.some(t=>t.includes('WR-2026-TEST01')),'warning toast shows the returned warning number');
+  sandbox.failGetWith='FORBIDDEN';
+  const c4={innerHTML:''};
+  await genericList(c4,'بازرسی‌ها','inspections');
+  assert.match(c4.innerHTML,/بازرسی‌ها/,'heading still renders when the list fetch fails');
+  assert.equal(els['#glErr'].textContent,'دسترسی به این فهرست برای نقش شما ممکن نیست','403 is shown as Persian error text, not a blank page or a throw');
+  assert.match(els['#glList'].innerHTML,/دریافت فهرست ناموفق بود/,'failed fetch shows a fallback in the list area');
+  sandbox.failGetWith=null;
+  sandbox.state.user.role='MANAGER';
+  const c5={innerHTML:''};
+  await genericList(c5,'بازرسی‌ها','inspections');
+  assert.doesNotMatch(c5.innerHTML,/ثبت بازرسی جدید/,'managers see the list but no create form');
+});
