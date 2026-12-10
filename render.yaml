@@ -13,10 +13,10 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
-      - key: DEMO_MODE
-        value: false
       - key: ALLOW_REGISTRATION
         value: true
+      - key: BACKUP_TOKEN
+        sync: false
       - key: TRUST_PROXY
         value: true
       - key: APP_ORIGIN
