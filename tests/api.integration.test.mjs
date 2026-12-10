@@ -612,17 +612,56 @@ test('round-3 item 11: public /health answers 200 with a live DB', async()=>{
   assert.equal(r.status,200); assert.equal(d.ok,true); assert.equal(d.database,'sqlite');
 });
 
-test('round-3 item 8: tile fallback chain + note are in the client', async()=>{
+test('round-4: tile chain is Esri Street first, OpenTopoMap + Esri Imagery fallback, no CARTO/OSM', async()=>{
   const {readFile}=await import('node:fs/promises');
   const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
   assert.match(source,/TILE_SOURCES/);
-  assert.match(source,/tile\.openstreetmap\.org/);
-  assert.match(source,/basemaps\.cartocdn\.com\/light_all/);
   assert.match(source,/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Street_Map\/MapServer\/tile/);
+  assert.match(source,/tile\.opentopomap\.org/);
+  assert.match(source,/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/MapServer\/tile/);
+  assert.doesNotMatch(source,/basemaps\.cartocdn\.com/);
+  assert.doesNotMatch(source,/tile\.openstreetmap\.org/);
+  assert.ok(source.indexOf('World_Street_Map')<source.indexOf('opentopomap'),'Esri Street is the primary layer');
   assert.match(source,/function drawTiles/);
   assert.match(source,/tile-note/);
   assert.match(source,/نقشه پایه بارگذاری نشد/);
   assert.equal((source.match(/(?<!function )drawTiles\(canvas/g)||[]).length,4,'all four maps use the shared tile helper');
   const css=await readFile(new URL('../web/styles.css',import.meta.url),'utf8');
   assert.match(css,/\.tile-note/);
+  assert.match(css,/\.tile-attr/);
+});
+
+test('round-4: in-page nav grid, no fixed bottom bar, gesture maps, no zoom buttons', async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
+  const css=await readFile(new URL('../web/styles.css',import.meta.url),'utf8');
+  assert.doesNotMatch(source,/sidebar/);
+  assert.doesNotMatch(css,/sidebar/);
+  assert.match(source,/nav-grid/);
+  assert.match(css,/\.nav-grid/);
+  assert.doesNotMatch(source,/#zin|#zout|supZin|supZout|inspZin|inspZout/);
+  assert.match(source,/function bindMapGestures/);
+  assert.equal((source.match(/bindMapGestures\(/g)||[]).length,5,'helper defined once + bound on all four maps');
+  assert.match(source,/tile-attr/);
+});
+
+test('round-4 hardening: tile source blacklist is time-limited with retry, not permanent', async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const {runInNewContext}=await import('node:vm');
+  const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
+  assert.doesNotMatch(source,/const tileBad=new Set\(\)/,'no permanent global blacklist');
+  const block=source.match(/const TILE_COOLDOWN_MS=[\s\S]*?function markTileSourceBad\(idx,now\)\{[^}]*\}/);
+  assert.ok(block,'time-limited cooldown helpers present in web/app.js');
+  const sandbox={Map};
+  runInNewContext(block[0]+'\nthis.__tile={tileSourceCoolingDown,markTileSourceBad,TILE_COOLDOWN_MS};',sandbox);
+  const {tileSourceCoolingDown,markTileSourceBad,TILE_COOLDOWN_MS}=sandbox.__tile;
+  assert.ok(Number.isFinite(TILE_COOLDOWN_MS)&&TILE_COOLDOWN_MS>0&&TILE_COOLDOWN_MS<=60000,'cooldown is a bounded positive interval');
+  assert.equal(tileSourceCoolingDown(0,1000),false,'source usable before any failure');
+  markTileSourceBad(0,1000);
+  assert.equal(tileSourceCoolingDown(0,1000),true,'failed source is skipped immediately');
+  assert.equal(tileSourceCoolingDown(0,1000+TILE_COOLDOWN_MS-1),true,'still cooling down just before expiry');
+  assert.equal(tileSourceCoolingDown(0,1000+TILE_COOLDOWN_MS),false,'source returns to rotation after the cooldown expires');
+  assert.equal(tileSourceCoolingDown(1,1000),false,'a failure on one source does not block the others');
+  markTileSourceBad(0,5000);
+  assert.equal(tileSourceCoolingDown(0,5000+TILE_COOLDOWN_MS),false,'a repeat failure re-arms the cooldown from the latest failure');
 });
